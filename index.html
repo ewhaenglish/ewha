@@ -3317,8 +3317,14 @@ async function loadStudentWrongNotes(){
   var r=await getSB().from('wrong_notes').select('*').eq('student_id',sid).neq('status','closed').order('note_date',{ascending:false}).order('created_at',{ascending:true});
   var rows=(r.data||[]).filter(function(x){return !x.confirm_note;});
   window._wnStuRows=rows;
-  if(!rows.length){el.innerHTML='';return;}
-  el.innerHTML='<div class="card"><div class="card-header"><span class="card-title">📝 오답노트 (보완할 점)</span><span class="card-count">'+rows.length+'개</span></div>'
+  var banner='';
+  try{
+    var pr=await getSB().from('wrong_notes').select('id,confirm_note').eq('student_id',sid).neq('q_type','').lte('retest_date',todayStr());
+    var np=(pr.data||[]).filter(function(x){return !x.confirm_note&&!x.retest_result;}).length;
+    if(np)banner='<div class="card" style="border:1.5px solid #1B4D3E;cursor:pointer" onclick="openRetest()"><div class="card-header" style="border-bottom:none"><span class="card-title">🔁 아직 풀지 않은 오답 재도전 '+np+'문제</span><button class="btn-sm">풀러 가기</button></div></div>';
+  }catch(e){}
+  if(!rows.length){el.innerHTML=banner;return;}
+  el.innerHTML=banner+'<div class="card"><div class="card-header"><span class="card-title">📝 오답노트 (보완할 점)</span><span class="card-count">'+rows.length+'개</span></div>'
     +'<div class="card-body" style="padding:0">'+rows.map(function(x){return wnItemHtml(x,'s');}).join('')+'</div></div>';
 }
 async function wnSetState(id,state){
