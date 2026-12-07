@@ -229,6 +229,26 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Noto Sans KR",sans-serif;back
 .wn-red{padding:6px 14px;background:#E74C3C;color:#fff;border:1px solid #E74C3C;border-radius:6px;font-size:12px;font-family:inherit}
 .wn-opt{display:block;padding:9px 10px;border:1px solid #E8E8E8;border-radius:8px;margin-bottom:6px;font-size:15px;line-height:1.4}
 .wn-ta{width:100%;height:90px;border:1px solid #E8E8E8;border-radius:8px;padding:10px;font-size:14px;font-family:inherit;box-sizing:border-box}
+
+#wn-print{display:none}
+.wn-sheet{color:#000;font-size:10.5pt;line-height:1.5;font-family:-apple-system,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;background:#fff}
+.wn-sheet h1{font-size:17pt;margin:0 0 2px;text-align:center;letter-spacing:.04em}
+.wn-sheet .sub{text-align:center;font-size:10pt;margin-bottom:10px}
+.wn-sheet .who{display:flex;justify-content:space-between;border-top:1.5px solid #000;border-bottom:1.5px solid #000;padding:6px 4px;margin-bottom:14px;font-size:10.5pt}
+.wn-sheet h2{font-size:12pt;margin:14px 0 8px;padding:3px 8px;background:#f0f0f0;border-left:4px solid #000}
+.wn-sheet .cols{column-count:2;column-gap:28px}
+.wn-sheet .w{break-inside:avoid;page-break-inside:avoid;margin-bottom:9px}
+.wn-sheet .q{break-inside:avoid;page-break-inside:avoid;margin-bottom:16px}
+.wn-sheet .line{display:inline-block;border-bottom:1px solid #000;min-width:120px;height:1em;vertical-align:baseline}
+.wn-sheet .wl{border-bottom:1px solid #000;height:1.7em;margin-top:4px}
+.wn-sheet .ch{margin:3px 0 0 14px}
+.wn-sheet .key{page-break-before:always;break-before:page}
+@media print{
+  html,body{background:#fff!important;height:auto!important;min-height:0!important;overflow:visible!important}
+  body>*{display:none!important}
+  body>#wn-print{display:block!important}
+  @page{size:A4;margin:14mm}
+}
 </style>
 </head>
 <body>
@@ -424,6 +444,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Noto Sans KR",sans-serif;back
               재도전 <input type="number" id="wn-days" value="3" min="0" style="width:52px;padding:6px;border:1px solid #E8E8E8;border-radius:6px;font-size:14px"> 일 뒤 과제로
               <button class="btn-sm" style="margin-left:auto" onclick="wnSave()">저장</button>
             </div>
+          </div>
+          <div style="padding:0 16px 10px">
+            <div class="wn-hint" style="margin:0 0 6px;cursor:pointer" onclick="var e=document.getElementById('wn-words-box');e.style.display=e.style.display==='none'?'block':'none'">▸ 📖 오답 단어 붙여넣기 (단어 TEST에서 틀린 단어)</div>
+            <div id="wn-words-box" style="display:none">
+              <textarea class="wn-ta" id="wn-words" placeholder="DAY 5-6&#10;apple = 사과&#10;beautiful = 아름다운"></textarea>
+              <div class="wn-hint" style="margin:4px 0 8px">저장하면 오늘 "오답 단어 다시 암기" 과제가 나가고, 월·수는 1일 뒤, 금은 2일 뒤에 "오답 단어 TEST"가 나가요.</div>
+              <button class="btn-sm" onclick="wnSaveWords()">오답 단어 저장</button>
+            </div>
+          </div>
+          <div style="padding:0 16px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <input type="month" id="wn-month" style="padding:6px;border:1px solid #E8E8E8;border-radius:6px;font-size:13px">
+            <button class="btn-sm-outline" onclick="wnMonthlyOpen()">🗓 월말 TEST 출력 (PDF)</button>
           </div>
           <div id="wn-list" style="border-top:1px solid #F5F5F5"></div>
         </div>
@@ -1830,7 +1862,7 @@ async function pushPrevUnfinishedToToday(){
 // 전날 과제 중 "Day 15-16 암기"처럼 숫자범위+암기 패턴이 있으면
 // 자동 생성된 단어 TEST 할일 제목인지 (예전 형식 "단어 Day 15-16 TEST", 새 형식 "DAY 15-16 TEST -> 오답 단어 암기 후 검사" 모두)
 function isVocabTestTitle(title){
-  return /^(단어 Day|DAY) \d+(-\d+)? TEST( -> .*)?$/.test(title||'')||String(title||'').indexOf(RETEST_PREFIX)===0;
+  return /^(단어 Day|DAY) \d+(-\d+)? TEST( -> .*)?$/.test(title||'')||wnIsRetestTitle(title)||wnIsWordStudyTitle(title);
 }
 // 지난 수업 과제에 "Day 15-16 … 암기"가 있으면 → 이번 수업 할일에 "DAY 15-16 TEST -> 오답 단어 암기 후 검사"를 한 번만 자동으로 넣음
 //  · 한 번 만든 과제에는 표시(vocab_test_made)를 남겨서, 선생님이 TEST 할일을 지워도 다시 생기지 않음
@@ -2809,7 +2841,7 @@ async function loadParentNotes(){
   var res=await getSB().from('growth_notes').select('*').eq('student_id',student.id).order('date',{ascending:false});
   var notes=res.data||[];
   var wnCnt={};
-  try{var wr=await getSB().from('wrong_notes').select('note_date,confirm_note').eq('student_id',student.id);(wr.data||[]).forEach(function(x){if(!x.confirm_note)wnCnt[x.note_date]=(wnCnt[x.note_date]||0)+1;});}catch(e){}
+  try{var wr=await getSB().from('wrong_notes').select('note_date,confirm_note,label').eq('student_id',student.id);(wr.data||[]).forEach(function(x){if(!x.confirm_note&&!wnIsWord(x))wnCnt[x.note_date]=(wnCnt[x.note_date]||0)+1;});}catch(e){}
   if(!notes.length){
     $('p-note-list').innerHTML='<div style="padding:40px 16px;color:#aaa;text-align:center;font-size:13px">아직 성장노트가 없어요</div>';
     return;
@@ -3101,6 +3133,12 @@ async function sendNotification(targetId,message,type,sendPush){
 
 // ===== 오답노트 (보완할 점) + 재도전 =====
 var RETEST_PREFIX='🔁 오답 재도전';
+var RETEST_PREFIX2='🔁 지난 시간 오답노트 오답 재복습';
+var RETEST_PREFIX3='📝 오답 단어 TEST';
+var WORDSTUDY_PREFIX='📖 오답 단어 다시 암기';
+function wnIsRetestTitle(t){t=String(t||'');return t.indexOf(RETEST_PREFIX)===0||t.indexOf(RETEST_PREFIX2)===0||t.indexOf(RETEST_PREFIX3)===0;}
+function wnIsWordStudyTitle(t){return String(t||'').indexOf(WORDSTUDY_PREFIX)===0;}
+function wnIsWord(x){return String(x&&x.label||'').indexOf('단어 ')===0;}
 function wnAddDays(s,n){var d=new Date(s+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
 function wnMD(ts){var k=new Date(new Date(ts).getTime()+9*60*60*1000);return (k.getUTCMonth()+1)+'/'+k.getUTCDate();}
 function wnShortDate(ds){return ds?(parseInt(ds.slice(5,7),10)+'/'+parseInt(ds.slice(8,10),10)):'';}
@@ -3187,26 +3225,70 @@ async function wnSave(){
   loadWrongNotesTeacher(sid);
 }
 
-async function ensureRetestTask(sid,rd){
-  if(!rd)return;
+async function wnEnsureOne(sid,rd,prefix,n,unit){
+  unit=unit||'문제';
   var sb=getSB();
-  var r=await sb.from('wrong_notes').select('id,confirm_note').eq('student_id',sid).eq('retest_date',rd).neq('q_type','');
-  var n=(r.data||[]).filter(function(x){return !x.confirm_note;}).length;
-  var t=await sb.from('tasks').select('id,title').eq('student_id',sid).eq('date',rd).eq('type','hw').like('title',RETEST_PREFIX+'%');
+  var t=await sb.from('tasks').select('id,title,student_done').eq('student_id',sid).eq('date',rd).eq('type','hw').like('title',prefix+'%');
   var ex=(t.data||[])[0];
-  if(n===0){if(ex)await sb.from('tasks').delete().eq('id',ex.id);return;}
-  var title=RETEST_PREFIX+' ('+n+'문제)';
+  if(n===0){if(ex&&!ex.student_done)await sb.from('tasks').delete().eq('id',ex.id);return;}
+  var title=prefix+' ('+n+unit+')';
   if(ex){if(ex.title!==title)await sb.from('tasks').update({title:title}).eq('id',ex.id);}
   else await sb.from('tasks').insert({student_id:sid,type:'hw',date:rd,title:title,student_done:false,teacher_confirmed:false});
 }
+// 처음 내는 재도전 / 틀려서 다시 나가는 "지난 시간 오답 재복습"을 따로 과제로 만든다
+async function ensureRetestTask(sid,rd){
+  if(!rd)return;
+  var r=await getSB().from('wrong_notes').select('id,label,confirm_note,retest_answer,retest_result').eq('student_id',sid).eq('retest_date',rd).neq('q_type','');
+  var rows=(r.data||[]).filter(function(x){return !x.confirm_note&&!x.retest_result;});
+  var again=rows.filter(function(x){return x.retest_answer!=null&&x.retest_answer!=='';});
+  var fresh=rows.filter(function(x){return !(x.retest_answer!=null&&x.retest_answer!=='');});
+  var nWord=fresh.filter(wnIsWord).length;
+  await wnEnsureOne(sid,rd,RETEST_PREFIX,fresh.length-nWord);
+  await wnEnsureOne(sid,rd,RETEST_PREFIX3,nWord);
+  await wnEnsureOne(sid,rd,RETEST_PREFIX2,again.length);
+}
+// 학생의 다음 수업 날짜 (수업 요일이 없으면 지정한 간격 뒤)
+async function wnNextClassDate(sid,gap,base){
+  base=base||todayStr();
+  try{
+    var r=await getSB().from('students').select('class_days').eq('id',sid).single();
+    var days=getClassDays(r.data||{});
+    if(days.length){
+      for(var i=1;i<=14;i++){
+        var ds=wnAddDays(base,i);
+        if(days.indexOf(new Date(ds+'T00:00:00Z').getUTCDay())>=0)return ds;
+      }
+    }
+  }catch(e){}
+  return wnAddDays(base,gap);
+}
 
+// 틀린 재도전은 같은 간격 뒤에 자동으로 다시 나가게 함 (맞히거나 선생님이 [해결]할 때까지 반복)
+async function wnReschedule(x){
+  var gap=1;
+  if(x.retest_date&&x.note_date){gap=Math.round((new Date(x.retest_date)-new Date(x.note_date))/86400000);}
+  if(!(gap>=1))gap=1;
+  var nd=await wnNextClassDate(x.student_id,gap);
+  var r=await getSB().from('wrong_notes').update({retest_date:nd,retest_result:null}).eq('id',x.id);
+  if(r.error)return null;
+  await ensureRetestTask(x.student_id,nd);
+  return {date:nd,gap:gap};
+}
+
+function wnStateBtns(id,st){
+  return st==='understood'
+    ?'<button class="btn-sm">✓ 이해했어요</button><button class="btn-sm-outline" onclick="wnSetState(\''+id+'\',\'unsure\')">다시 모르겠어요</button>'
+    :(st==='unsure'
+      ?'<button class="btn-sm-outline" onclick="wnSetState(\''+id+'\',\'understood\')">이해했음</button><button class="wn-red">🙋 아직 모르겠음</button>'
+      :'<button class="btn-sm" onclick="wnSetState(\''+id+'\',\'understood\')">✓ 완전히 이해했음</button><button class="btn-sm-outline" onclick="wnSetState(\''+id+'\',\'unsure\')">아직 모르겠음</button>');
+}
 // ---- 항목 그리기 (mode: t=선생님, s=학생, n=읽기전용) ----
 function wnRetestInfo(x,mode){
   if(!x.q_type)return '';
   var base='🔁 재도전 '+wnShortDate(x.retest_date);
   var typeName=x.q_type==='choice'?'객관식':x.q_type==='essay'?'서술형':'단답';
   var rr=x.retest_result;
-  if(!rr)return '<div class="wn-hint">'+base+' 과제로 나가요 ('+typeName+')</div>';
+  if(!rr)return '<div class="wn-hint">'+base+' 과제로 나가요 ('+typeName+')'+(x.retest_answer?' · 지난 시도는 틀려서 다시 나가요 (학생 답: '+escapeHtml(x.retest_answer)+')':'')+'</div>';
   if(rr==='correct')return '<div class="wn-hint">'+base+' · ✅ 정답</div>';
   if(rr==='pending'){
     if(mode==='t')return '<div class="wn-warn">✍ <b>서술형 채점 대기</b><div style="margin:4px 0;white-space:pre-line">학생 답: '+escapeHtml(x.retest_answer||'')+'</div>'
@@ -3234,16 +3316,9 @@ function wnItemHtml(x,mode){
       +(x.status==='closed'?'<button class="btn-sm-outline" onclick="wnReopen(\''+x.id+'\')">다시 열기</button>':'<button class="btn-sm" onclick="wnClose(\''+x.id+'\')">해결</button>')
       +'<button class="btn-sm-outline" onclick="wnEdit(\''+x.id+'\')">수정</button><button class="btn-danger" onclick="wnDelete(\''+x.id+'\')">삭제</button></div>';
   }else if(mode==='s'){
-    var st=x.student_state;
-    h+='<div class="wn-btns">'
-      +(st==='understood'
-        ?'<button class="btn-sm">✓ 이해했어요</button><button class="btn-sm-outline" onclick="wnSetState(\''+x.id+'\',\'unsure\')">다시 모르겠어요</button>'
-        :(st==='unsure'
-          ?'<button class="btn-sm-outline" onclick="wnSetState(\''+x.id+'\',\'understood\')">이해했음</button><button class="wn-red">🙋 아직 모르겠음</button>'
-          :'<button class="btn-sm" onclick="wnSetState(\''+x.id+'\',\'understood\')">✓ 완전히 이해했음</button><button class="btn-sm-outline" onclick="wnSetState(\''+x.id+'\',\'unsure\')">아직 모르겠음</button>'))
-      +'</div>'
-      +(st==='unsure'?'<div class="wn-hint">선생님께 알림이 갔어요. 다음 수업에 같이 봐요!</div>':'')
-      +((x.q_type&&!x.retest_result)?'<div class="wn-hint">🔁 '+wnShortDate(x.retest_date)+' 과제로 재도전 문제가 나가요</div>':'');
+    h+='<div class="wn-btns" id="wnb-'+x.id+'">'+wnStateBtns(x.id,x.student_state)+'</div>'
+      +'<div class="wn-hint" id="wnh-'+x.id+'" style="display:'+(x.student_state==='unsure'?'block':'none')+'">선생님께 알림이 갔어요. 다음 수업에 같이 봐요!</div>'
+      +'<div class="wn-hint">'+(x.q_type&&!x.retest_result?'🔁 '+wnShortDate(x.retest_date)+' 수업 때 "지난 시간 오답 재복습"으로 다시 풀어요':'')+'</div>';
   }
   return h+'</div>';
 }
@@ -3253,13 +3328,23 @@ async function loadWrongNotesTeacher(sid){
   var el=document.getElementById('wn-list');
   if(!el||!sid)return;
   var r=await getSB().from('wrong_notes').select('*').eq('student_id',sid).order('note_date',{ascending:false}).order('created_at',{ascending:true});
-  var rows=r.data||[];
-  window._wnRows=rows;
+  var allRows=r.data||[];
+  var wordRows=allRows.filter(wnIsWord);
+  var rows=allRows.filter(function(x){return !wnIsWord(x);});
+  window._wnRows=allRows;
+  var openWords=wordRows.filter(function(x){return x.status!=='closed';});
   var open=rows.filter(function(x){return x.status!=='closed';});
   var closed=rows.filter(function(x){return x.status==='closed';});
   var cnt=document.getElementById('wn-count');
   if(cnt)cnt.textContent=open.length?('미해결 '+open.length):'';
-  var h=open.map(function(x){return wnItemHtml(x,'t');}).join('')||'<div class="wn-hint" style="padding:10px 16px">미해결 오답이 없어요</div>';
+  var h='';
+  if(openWords.length){
+    h+='<div style="padding:10px 16px;border-bottom:1px solid #F5F5F5"><div class="wn-q" style="font-size:15px">📖 오답 단어 '+openWords.length+'개 <span class="wn-date">TEST '+wnShortDate(openWords[0].retest_date)+'</span></div>'
+      +'<div style="margin-top:6px;font-size:14px;line-height:1.9">'
+      +openWords.map(function(x){var st=x.retest_answer?(x.retest_result==='correct'?'✅':'❌'):'';return '<span style="display:inline-block;background:#F5F5F5;border-radius:12px;padding:1px 9px;margin:0 4px 4px 0">'+st+escapeHtml(x.fix)+'</span>';}).join('')
+      +'</div></div>';
+  }
+  h+=open.map(function(x){return wnItemHtml(x,'t');}).join('')||(openWords.length?'':'<div class="wn-hint" style="padding:10px 16px">미해결 오답이 없어요</div>');
   if(closed.length)h+='<div class="wn-hint" style="padding:8px 16px;cursor:pointer" onclick="var e=document.getElementById(\'wn-closed\');e.style.display=e.style.display===\'none\'?\'block\':\'none\'">▸ 해결한 항목 보기 ('+closed.length+')</div>'
     +'<div id="wn-closed" style="display:none">'+closed.map(function(x){return wnItemHtml(x,'t');}).join('')+'</div>';
   el.innerHTML=h;
@@ -3303,9 +3388,13 @@ async function wnEditSave(id){
 }
 async function wnGrade(id,g){
   var upd={retest_result:g};
-  upd.student_state=(g==='correct')?'understood':'unsure';
+  upd.student_state=(g==='correct')?'understood':'';
   var r=await getSB().from('wrong_notes').update(upd).eq('id',id);
   if(r.error){toast('오류: '+r.error.message);return;}
+  if(g!=='correct'){
+    var x=(window._wnRows||[]).find(function(q){return q.id===id;});
+    if(x){var rs=await wnReschedule(x);if(rs)toast('다시 풀 문제로 '+wnShortDate(rs.date)+' 과제에 넣었어요');}
+  }
   loadWrongNotesTeacher(currentStudentId);
 }
 
@@ -3315,7 +3404,12 @@ async function loadStudentWrongNotes(){
   var sid=window._currentStudentRowId;
   if(!el||!sid)return;
   var r=await getSB().from('wrong_notes').select('*').eq('student_id',sid).neq('status','closed').order('note_date',{ascending:false}).order('created_at',{ascending:true});
-  var rows=(r.data||[]).filter(function(x){return !x.confirm_note;});
+  // 처음에는 보여주지 않고, 재도전에서 틀린 문제만 해설(오답노트)을 보여준다 (재도전 문제가 없는 항목은 바로 보여줌)
+  var rows=(r.data||[]).filter(function(x){
+    if(x.confirm_note||wnIsWord(x))return false;
+    if(!x.q_type)return true;
+    return !!x.retest_answer&&x.retest_result!=='correct'&&x.retest_result!=='pending';
+  });
   window._wnStuRows=rows;
   var banner='';
   try{
@@ -3332,17 +3426,21 @@ async function wnSetState(id,state){
   if(r.error){toast('오류: '+r.error.message);return;}
   if(state==='unsure'){
     try{
-      var x=(window._wnStuRows||[]).find(function(q){return q.id===id;});
+      var x=(window._wnStuRows||[]).concat(window._rtJust||[]).find(function(q){return q.id===id;});
       var s=await getSB().from('students').select('name').eq('id',window._currentStudentRowId).single();
       var tid=await wnTeacherId();
       if(tid)await sendNotification(tid,'🙋 '+(s.data?s.data.name:'학생')+' 학생이 오답노트 "'+(x?x.label:'')+'" 을(를) 아직 모르겠대요','general');
     }catch(e){}
   }
+  var bb=document.getElementById('wnb-'+id);
+  if(bb)bb.innerHTML=wnStateBtns(id,state);
+  var hh=document.getElementById('wnh-'+id);
+  if(hh)hh.style.display=(state==='unsure')?'block':'none';
   loadStudentWrongNotes();
 }
 
 // ---- 재도전 (학생) ----
-async function openRetest(){
+async function openRetest(just,againDate){
   var sid=window._currentStudentRowId;
   if(!sid)return;
   var today=todayStr();
@@ -3350,6 +3448,10 @@ async function openRetest(){
   var rows=(r.data||[]).filter(function(x){return !x.confirm_note;});
   var pending=rows.filter(function(x){return !x.retest_result;});
   var recent=rows.filter(function(x){return x.retest_result&&x.retest_date>=wnAddDays(today,-7);});
+  if(just&&just.length){
+    var jids=just.map(function(x){return x.id;});
+    recent=just.concat(recent.filter(function(x){return jids.indexOf(x.id)<0;}));
+  }
   window._rtRows=pending;
   if(!pending.length&&!recent.length){openMod('오답 재도전','<div style="padding:30px 16px;text-align:center;color:#aaa">풀 문제가 아직 없어요</div>');return;}
   var h='<div style="padding:12px 16px">';
@@ -3366,18 +3468,26 @@ async function openRetest(){
     h+='<button class="btn-primary" onclick="submitRetest()">제출하고 채점받기</button>';
   }
   if(recent.length){
-    h+='<div class="section-hd" style="margin-top:14px">최근 결과</div>'+recent.map(function(x){return wnResultHtml(x);}).join('');
+    h+='<div class="section-hd" style="margin-top:14px">최근 결과</div>'
+      +(againDate?'<div class="wn-warn" style="margin:0 0 8px">틀린 문제는 <b>'+wnShortDate(againDate)+' 수업</b> 때 "지난 시간 오답 재복습"으로 다시 나와요. 맞힐 때까지 계속 나와요! 아래에서 해설을 보고 이해했는지 눌러주세요.</div>':'')
+      +recent.map(function(x){return wnResultHtml(x);}).join('');
   }
   openMod('🔁 오답 재도전',h+'</div>');
 }
 function wnResultHtml(x){
   var rr=x.retest_result;
+  if(wnIsWord(x)){
+    var wm=rr==='correct'?'⭕ 정답':'❌ 오답';
+    return '<div class="wn-item" style="padding:10px 0"><div class="wn-q" style="font-size:15px">'+escapeHtml(x.q_text.split('\n')[1]||'')+'<span class="wn-tag '+(rr==='correct'?'wn-g':'wn-r')+'">'+wm+'</span></div>'
+      +'<div class="wn-line" style="font-size:14px">내 답: '+escapeHtml(x.retest_answer)+(rr==='correct'?'':' → <b>정답: '+escapeHtml(x.q_answer)+'</b>')+'</div></div>';
+  }
   var mark=rr==='correct'?'⭕ 정답':rr==='pending'?'⏳ 선생님 채점 대기':rr==='partial'?'△ 부분 정답':'❌ 오답';
   return '<div class="wn-item" style="padding:10px 0"><div class="wn-q">'+escapeHtml(x.label)+'<span class="wn-tag '+(rr==='correct'?'wn-g':'wn-r')+'">'+mark+'</span></div>'
     +'<div style="font-size:14px;color:#555;white-space:pre-line;margin-top:2px">'+escapeHtml(x.q_text)+'</div>'
     +'<div class="wn-line" style="font-size:14px">내 답: '+escapeHtml(x.q_type==='choice'?('①②③④⑤'.charAt(parseInt(x.retest_answer,10)-1)||x.retest_answer):x.retest_answer)+'</div>'
     +(rr==='wrong'||rr==='partial'||rr==='correct'?(x.q_type==='essay'?'':'<div class="wn-line" style="font-size:14px"><b>정답:</b> '+escapeHtml(wnAnswerText(x))+'</div>'):'')
-    +(rr!=='correct'?'<div class="wn-line" style="font-size:14px"><b>보완할 점:</b> '+escapeHtml(x.fix)+'</div>':'')+'</div>';
+    +((rr==='wrong'||rr==='partial')?'<div class="wn-line c" style="font-size:14px"><b>오답원인:</b> '+escapeHtml(x.cause)+'</div><div class="wn-line" style="font-size:14px"><b>보완할 점:</b> '+escapeHtml(x.fix)+'</div>'
+      +'<div class="wn-btns" id="wnb-'+x.id+'">'+wnStateBtns(x.id,x.student_state)+'</div><div class="wn-hint" id="wnh-'+x.id+'" style="display:'+(x.student_state==='unsure'?'block':'none')+'">선생님께 알림이 갔어요. 다음 수업에 같이 봐요!</div>':'')+'</div>';
 }
 async function submitRetest(){
   var rows=window._rtRows||[];
@@ -3390,27 +3500,172 @@ async function submitRetest(){
     answers[x.id]=v;
   });
   if(missing){toast('모든 문제에 답을 적어주세요');return;}
-  var ok=0,bad=0,pend=0,upds=[];
+  var ok=0,bad=0,pend=0,upds=[],just=[],wrongRows=[];
   rows.forEach(function(x){
     var a=answers[x.id],upd={retest_answer:a};
     if(x.q_type==='essay'){upd.retest_result='pending';pend++;}
-    else if(wnIsRight(x,a)){upd.retest_result='correct';upd.student_state='understood';ok++;}
-    else{upd.retest_result='wrong';upd.student_state='unsure';bad++;}
+    else if(wnIsRight(x,a)){upd.retest_result='correct';upd.student_state='understood';if(wnIsWord(x)){upd.status='closed';upd.closed_at=new Date().toISOString();}ok++;}
+    else{upd.retest_result='wrong';upd.student_state='';bad++;wrongRows.push(x);}
+    just.push(Object.assign({},x,upd));
     upds.push(getSB().from('wrong_notes').update(upd).eq('id',x.id));
   });
   var rs=await Promise.all(upds);
   var err=rs.find(function(q){return q.error;});
   if(err){toast('오류: '+err.error.message);return;}
   var sid=window._currentStudentRowId;
+  var againDate='';
+  for(var wi=0;wi<wrongRows.length;wi++){var rs=await wnReschedule(wrongRows[wi]);if(rs)againDate=rs.date;}
+  window._rtJust=just;
   try{
     await getSB().from('tasks').update({student_done:true}).eq('student_id',sid).eq('type','hw').like('title',RETEST_PREFIX+'%').lte('date',todayStr()).eq('student_done',false);
+    await getSB().from('tasks').update({student_done:true}).eq('student_id',sid).eq('type','hw').like('title',RETEST_PREFIX2+'%').lte('date',todayStr()).eq('student_done',false);
+    await getSB().from('tasks').update({student_done:true}).eq('student_id',sid).eq('type','hw').like('title',RETEST_PREFIX3+'%').lte('date',todayStr()).eq('student_done',false);
     var s=await getSB().from('students').select('name').eq('id',sid).single();
     var tid=await wnTeacherId();
-    if(tid)await sendNotification(tid,'🔁 '+(s.data?s.data.name:'학생')+' 오답 재도전 제출: 정답 '+ok+' / 오답 '+bad+(pend?' / 서술형 채점 대기 '+pend:''),'general');
+    if(tid)await sendNotification(tid,'🔁 '+(s.data?s.data.name:'학생')+' 오답 재도전 제출: 정답 '+ok+' / 오답 '+bad+(pend?' / 서술형 채점 대기 '+pend:'')+(bad?' (틀린 '+bad+'문제는 '+wnShortDate(againDate)+'에 다시 나가요)':''),'general');
   }catch(e){}
   toast('제출했어요! 정답 '+ok+' · 오답 '+bad+(pend?' · 서술형 '+pend+' (선생님 확인)':''));
   loadStudentTasks();
-  openRetest();
+  await openRetest(just,bad?againDate:'');
+}
+
+// ---- 오답 단어 (단어 TEST에서 틀린 단어 → 오늘 암기 과제 + 정해진 날 TEST) ----
+// TEST 날짜 규칙: 월·수 → 1일 뒤(화·목), 금 → 2일 뒤(일). 그 외 요일은 학생의 다음 수업일(없으면 1일 뒤)
+async function wnWordTestDate(sid,base){
+  var dow=new Date(base+'T00:00:00Z').getUTCDay();
+  if(dow===1||dow===3)return wnAddDays(base,1);
+  if(dow===5)return wnAddDays(base,2);
+  return await wnNextClassDate(sid,1,base);
+}
+function wnParseWords(text){
+  var group='',out=[];
+  String(text||'').replace(/\r/g,'').split('\n').forEach(function(raw){
+    var line=raw.trim().replace(/^\[(.*)\]$/,'$1').replace(/^\d+[\.\)]\s+/,'');
+    if(!line)return;
+    var m=line.match(/^(.+?)\s*(?:=|→|->|\t|:|：)\s*(.+)$/);
+    if(m)out.push({group:group,word:m[1].trim(),meaning:m[2].trim()});
+    else group=line;
+  });
+  return out;
+}
+async function wnSaveWords(){
+  var sid=currentStudentId;
+  if(!sid){toast('학생을 먼저 선택해주세요');return;}
+  var ta=document.getElementById('wn-words');
+  var list=wnParseWords(ta.value);
+  if(!list.length){toast('"단어 = 뜻" 형식으로 한 줄에 하나씩 붙여넣어 주세요');return;}
+  var base=getOffsetDate(taskDateOffset);
+  var sb=getSB();
+  var ex=await sb.from('wrong_notes').select('q_answer,status,label').eq('student_id',sid).eq('status','open');
+  var have={};(ex.data||[]).forEach(function(x){if(wnIsWord(x))have[wnNorm(x.q_answer)]=true;});
+  var testDate=await wnWordTestDate(sid,base);
+  var rows=[],skip=0,idx=0;
+  list.forEach(function(w){
+    if(have[wnNorm(w.word)]){skip++;return;}
+    have[wnNorm(w.word)]=true;idx++;
+    rows.push({student_id:sid,note_date:base,label:'단어 '+(w.group||'오답 단어')+' · '+idx+'번',
+      cause:'단어 암기 부족 (뜻/철자)',fix:w.word+' = '+w.meaning,status:'open',student_state:'',confirm_note:null,
+      q_type:'short',q_text:'다음 뜻에 해당하는 영어 단어를 쓰세요.\n「'+w.meaning+'」',q_choices:null,q_answer:w.word,retest_date:testDate});
+  });
+  if(!rows.length){toast('이미 등록된 단어예요');return;}
+  var res=await sb.from('wrong_notes').insert(rows);
+  if(res.error){toast('오류: '+res.error.message);return;}
+  await ensureRetestTask(sid,testDate);
+  await wnEnsureWordStudy(sid,base);
+  ta.value='';
+  toast('✅ 오답 단어 '+rows.length+'개 · 오늘 암기 과제 + '+wnShortDate(testDate)+' TEST 예약'+(skip?' (중복 '+skip+'개 제외)':''));
+  loadWrongNotesTeacher(sid);
+}
+// 아직 못 맞힌 오답 단어 개수로 "오답 단어 다시 암기" 과제를 만들거나 갱신
+async function wnEnsureWordStudy(sid,date){
+  var sb=getSB();
+  var r=await sb.from('wrong_notes').select('id,label,status').eq('student_id',sid).eq('status','open');
+  var n=(r.data||[]).filter(wnIsWord).length;
+  await wnEnsureOne(sid,date,WORDSTUDY_PREFIX,n,'개');
+}
+async function openWrongWords(taskId){
+  var sid=window._currentStudentRowId;
+  if(!sid)return;
+  var r=await getSB().from('wrong_notes').select('*').eq('student_id',sid).eq('status','open').order('created_at',{ascending:true});
+  var words=(r.data||[]).filter(wnIsWord);
+  window._wsTaskId=taskId;
+  if(!words.length){openMod('📖 오답 단어','<div style="padding:30px 16px;text-align:center;color:#aaa">외울 오답 단어가 없어요</div>');return;}
+  openMod('📖 오답 단어 다시 암기','<div style="padding:12px 16px"><div class="wn-hint" style="margin:0 0 8px">틀렸던 단어예요. 뜻을 보고 영어로 쓸 수 있을 때까지 외워요! TEST 날 이 단어로 시험을 쳐요.</div>'
+    +words.map(function(x){var p=x.fix.split(' = ');return '<div class="wn-item" style="padding:10px 0;display:flex;justify-content:space-between;gap:10px"><b style="font-size:17px">'+escapeHtml(p[0])+'</b><span style="font-size:16px;color:#555;text-align:right">'+escapeHtml(p.slice(1).join(' = '))+'</span></div>';}).join('')
+    +'<div style="margin-top:14px"><button class="btn-primary" onclick="wnWordStudyDone()">✓ 다 외웠어요</button></div></div>');
+}
+async function wnWordStudyDone(){
+  if(window._wsTaskId)await getSB().from('tasks').update({student_done:true}).eq('id',window._wsTaskId);
+  closeMod();toast('좋아요! TEST 날 만나요 💪');
+  loadStudentTasks();
+}
+
+// ---- 월말 오답 TEST 출력 (1. 어휘 2. 문법) ----
+function wnMonthLabel(ym){return ym.slice(0,4)+'년 '+parseInt(ym.slice(5,7),10)+'월';}
+function wnMonthRange(ym){
+  var y=parseInt(ym.slice(0,4),10),m=parseInt(ym.slice(5,7),10);
+  var last=new Date(Date.UTC(y,m,0)).getUTCDate();
+  return {start:ym+'-01',end:ym+'-'+String(last).padStart(2,'0')};
+}
+async function wnMonthlyOpen(){
+  var sid=currentStudentId;
+  if(!sid){toast('학생을 먼저 선택해주세요');return;}
+  var mEl=document.getElementById('wn-month');
+  var ym=(mEl&&mEl.value)||todayStr().slice(0,7);
+  var rg=wnMonthRange(ym);
+  var r=await getSB().from('wrong_notes').select('*').eq('student_id',sid).gte('note_date',rg.start).lte('note_date',rg.end).neq('q_type','').order('created_at',{ascending:true});
+  var rows=(r.data||[]).filter(function(x){return !x.confirm_note;});
+  var words=rows.filter(wnIsWord),qs=rows.filter(function(x){return !wnIsWord(x);});
+  if(!words.length&&!qs.length){toast(wnMonthLabel(ym)+'에 출제할 오답이 없어요');return;}
+  var st=(typeof allStudents!=='undefined'?allStudents:[]).find(function(x){return x.id===sid;});
+  var name=st?st.name:'';
+  var total=words.length+qs.length;
+  var head='<h1>MONTHLY TEST</h1><div class="sub">'+wnMonthLabel(ym)+' 오답 총정리 · 1. 어휘 &nbsp; 2. 문법</div>'
+    +'<div class="who"><span>이름: '+escapeHtml(name)+'</span><span>날짜: ______________</span><span>점수: ______ / '+total+'</span></div>';
+  var n=0,body='',key='';
+  if(words.length){
+    body+='<h2>1. 어휘 ('+words.length+'문항) — 뜻을 보고 알맞은 영어 단어를 쓰시오.</h2><div class="cols">';
+    key+='<h2>1. 어휘</h2><div class="cols">';
+    words.forEach(function(x){
+      n++;var mean=String(x.fix||'').split(' = ').slice(1).join(' = ');
+      body+='<div class="w">'+n+'. '+escapeHtml(mean)+' &nbsp;<span class="line"></span></div>';
+      key+='<div class="w">'+n+'. <b>'+escapeHtml(x.q_answer)+'</b> <span style="color:#444">('+escapeHtml(mean)+')</span></div>';
+    });
+    body+='</div>';key+='</div>';
+  }
+  if(qs.length){
+    // 짧은 객관식·단답은 2단으로, 서술형·긴 문제는 1단(전체 너비)으로
+    var compact=qs.filter(function(x){return x.q_type!=='essay'&&String(x.q_text||'').length<=110;});
+    var wide=qs.filter(function(x){return compact.indexOf(x)<0;});
+    body+='<h2>2. 문법 ('+qs.length+'문항)</h2>';
+    key+='<h2>2. 문법</h2>';
+    function qHtml(x,num){
+      var q='<div class="q"><div>'+num+'. '+escapeHtml(x.q_text).replace(/\n/g,'<br>')+'</div>';
+      if(x.q_type==='choice')q+=(x.q_choices||[]).map(function(c,k){return '<div class="ch">'+'①②③④⑤'.charAt(k)+' '+escapeHtml(c)+'</div>';}).join('');
+      else if(x.q_type==='essay')q+='<div class="wl"></div><div class="wl"></div><div class="wl"></div>';
+      else q+='<div class="wl"></div>';
+      return q+'</div>';
+    }
+    function kHtml(x,num){
+      var ans=x.q_type==='essay'?'(서술형 — 선생님 채점)':escapeHtml(wnAnswerText(x));
+      return '<div class="q" style="margin-bottom:10px">'+num+'. <b>'+ans+'</b><div style="font-size:9.5pt;color:#444">오답원인: '+escapeHtml(x.cause)+' / 보완할 점: '+escapeHtml(x.fix)+'</div></div>';
+    }
+    if(compact.length){
+      body+='<div class="cols">';key+='<div class="cols">';
+      compact.forEach(function(x){n++;body+=qHtml(x,n);key+=kHtml(x,n);});
+      body+='</div>';key+='</div>';
+    }
+    if(wide.length){
+      if(compact.length){body+='<div style="height:6px"></div>';}
+      wide.forEach(function(x){n++;body+=qHtml(x,n);key+=kHtml(x,n);});
+    }
+  }
+  var sheet='<div class="wn-sheet">'+head+body+'<div class="key"><h1>정답지</h1><div class="sub">'+escapeHtml(name)+' · '+wnMonthLabel(ym)+' (선생님용)</div>'+key+'</div></div>';
+  var pr=document.getElementById('wn-print');
+  if(!pr){pr=document.createElement('div');pr.id='wn-print';document.body.appendChild(pr);}
+  pr.innerHTML=sheet;
+  openMod('🗓 월말 TEST 미리보기','<div style="padding:10px 12px"><button class="btn-primary" style="margin-bottom:10px" onclick="window.print()">🖨️ 출력 / PDF로 저장</button>'
+    +'<div style="border:1px solid #E8E8E8;border-radius:8px;padding:10px;max-height:60vh;overflow:auto;zoom:.85">'+sheet+'</div></div>');
 }
 
 // ---- 성장노트 상세 / 학부모 ----
@@ -3419,7 +3674,7 @@ async function loadNoteWrong(studentId,date){
   if(!el||!studentId||!date)return;
   try{
     var r=await getSB().from('wrong_notes').select('*').eq('student_id',studentId).eq('note_date',date).order('created_at',{ascending:true});
-    var rows=(r.data||[]).filter(function(x){return !x.confirm_note;});
+    var rows=(r.data||[]).filter(function(x){return !x.confirm_note&&!wnIsWord(x);});
     if(!rows.length){el.innerHTML='';return;}
     el.innerHTML='<div style="margin-bottom:14px"><div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">'
       +'<span style="display:inline-block;width:3.5px;height:14px;background:#1B4D3E;border-radius:2px"></span>'
@@ -4656,10 +4911,10 @@ async function loadStudentTasks(){
   if(tp)tp.textContent=pct+'%';
   function th(t){
     var c=t.teacher_confirmed,d2=t.student_done,pa=t.partial_done;
-    var rt=(t.title||'').indexOf(RETEST_PREFIX)===0;
-    return '<div class="task-item'+(c&&!pa?' done':'')+'" data-id="'+t.id+'" data-done="'+String(d2)+'" data-sid="'+sid+'" style="cursor:pointer" onclick="'+(rt?'openRetest()':'stToggle(this.dataset.id,this.dataset.done===\'true\',this.dataset.sid)')+'">'
+    var rt=wnIsRetestTitle(t.title),ws=wnIsWordStudyTitle(t.title);
+    return '<div class="task-item'+(c&&!pa?' done':'')+'" data-id="'+t.id+'" data-done="'+String(d2)+'" data-sid="'+sid+'" style="cursor:pointer" onclick="'+(rt?'openRetest()':ws?'openWrongWords(this.dataset.id)':'stToggle(this.dataset.id,this.dataset.done===\'true\',this.dataset.sid)')+'">'
       +'<div class="task-check" style="'+(pa?'border-color:#B8860B;color:#B8860B':(c?'background:#1B4D3E;border-color:#1B4D3E;color:#fff':(d2?'border-color:#FFC107;color:#FFC107':'')))+'">'+(pa?'△':(c?'✓':(d2?'⏳':'')))+'</div>'
-      +'<span class="task-text">'+t.title+(rt?' <span style="font-size:11px;color:#1B4D3E">▶ 눌러서 풀기</span>':'')+(pa?' <span style="font-size:11px;color:#B8860B">△부분 완료</span>':(c?' <span style="font-size:11px;color:#1B4D3E">✅확인됨</span>':(d2?' <span style="font-size:11px;color:#FFC107">확인대기</span>':'')))+'</span></div>';
+      +'<span class="task-text">'+t.title+(rt?' <span style="font-size:11px;color:#1B4D3E">▶ 눌러서 풀기</span>':'')+(ws?' <span style="font-size:11px;color:#1B4D3E">▶ 눌러서 보기</span>':'')+(pa?' <span style="font-size:11px;color:#B8860B">△부분 완료</span>':(c?' <span style="font-size:11px;color:#1B4D3E">✅확인됨</span>':(d2?' <span style="font-size:11px;color:#FFC107">확인대기</span>':'')))+'</span></div>';
   }
   var tl=document.getElementById('st-todo-list');
   if(tl)tl.innerHTML=todos.map(th).join('')||'<div style="padding:12px 16px;color:#aaa">할일이 없어요</div>';
